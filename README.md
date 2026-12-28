@@ -8,7 +8,7 @@
 **Insurellm AI** is a high-performance Retrieval-Augmented Generation (RAG) system designed to provide instant, accurate answers from internal insurance policy documents.
 
 Built with a focus on speed and accuracy, it features a parallel processing ingestion pipeline, a modern "Midnight Blue" dark-mode UI, and a strict "LLM-as-a-Judge" evaluation system to ensure enterprise-grade reliability.
-
+https://ai-knowledge-worker-rag.streamlit.app/
 ---
 
 ## 🚀 Key Features
