@@ -55,11 +55,11 @@ elif page == "Knowledge Base":
         st.info("No source documents available.")
 elif page == "RAG Pipeline":
     st.title("How the system works")
-    st.markdown("**Source documents → Chunking → Gemini embeddings → ChromaDB → Retrieval → Reranking → Gemini response**")
-    st.write("The existing backend retrieves relevant passages and generates answers from context. Greetings bypass retrieval.")
-    st.write("Embedding model: gemini-embedding-001")
+    st.markdown("**Source documents → Chunking → Local TF-IDF vectors → Similarity retrieval → Gemini response**")
+    st.write("The existing backend retrieves relevant passages using local lexical similarity and generates answers from context. Greetings bypass retrieval.")
+    st.write("Retrieval: local TF-IDF vectors (no embedding API)")
     st.write("Generation model: available Gemini text Flash model (auto-selected)")
-    st.info("The migrated vector index may require regeneration. This is a research demo, not insurance advice.")
+    st.info("The local search index is cached in memory. This is a research demo, not insurance advice.")
 else:
     st.title("Insure LLM Assistant")
     st.caption("Ask about the Insurellm knowledge base.")
