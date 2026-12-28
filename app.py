@@ -1,5 +1,6 @@
 import streamlit as st
 import time
+import logging
 # FIX: Ensure we import from answer.py (your actual current backend file)
 from answer import answer_question
 
@@ -103,7 +104,7 @@ with st.sidebar:
     # Dark mode metrics
     col1, col2 = st.columns(2)
     col1.metric("System", "Online", delta_color="off")
-    col2.metric("Model", "Gemini 2.0", delta_color="off")
+    col2.metric("Model", "Gemini 2.5", delta_color="off")
     
     st.markdown("### Control Panel")
     if st.button("🔄 Reset Conversation", use_container_width=True, type="primary"):
@@ -174,7 +175,9 @@ if prompt := st.chat_input("Query the knowledge base..."):
                             st.divider()
             
             except Exception as e:
-                st.error(f"System Error: {e}")
+                logging.warning("Answer failed: %s", type(e).__name__)
+                answer = "Unable to answer right now. Please check API access or quota and retry."
+                st.error(answer)
 
     # 3. Save Assistant Message
     st.session_state.messages.append({"role": "assistant", "content": answer})
