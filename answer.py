@@ -172,31 +172,37 @@ def rewrite_query(question, history=[]):
     except:
         return question
 
-def fetch_context_unranked(question):
-    prepare_index()
-    _, collection, _ = runtime_database()
-    # Use Gemini to get embeddings for the search query
-    resp = embedding(model=EMBEDDING_MODEL, input=[question])
-    query_vector = resp['data'][0]['embedding']
-    
-    results = collection.query(query_embeddings=[query_vector], n_results=min(RETRIEVAL_K, collection.count()))
-    
+@st.cache_resource(show_spinner="Building local search index...")
+def local_index():
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    root = Path(__file__).parent / "knowledge-base"
     chunks = []
-    if results["documents"]:
-        for doc, meta in zip(results["documents"][0], results["metadatas"][0]):
-            chunks.append(Result(page_content=doc, metadata=meta))
-    return chunks
+    for path in sorted(root.rglob("*.md")):
+        content = path.read_text(encoding="utf-8", errors="replace")
+        for offset in range(0, len(content), 1200):
+            passage = content[max(0, offset-200):offset+1200].strip()
+            if passage:
+                chunks.append(Result(page_content=passage, metadata={"source": str(path.relative_to(root))}))
+    if not chunks:
+        db, _, lock = runtime_database()
+        with lock:
+            old = db.get_collection("docs")
+            for offset in range(0, old.count(), 128):
+                batch = old.get(limit=128, offset=offset, include=["documents", "metadatas"])
+                chunks.extend(Result(page_content=d, metadata=m or {}) for d,m in zip(batch["documents"],batch["metadatas"]) if d)
+    if not chunks:
+        raise RuntimeError("Knowledge base is empty")
+    vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1,2), sublinear_tf=True)
+    matrix = vectorizer.fit_transform([c.metadata.get("source","") + " " + c.page_content for c in chunks])
+    return chunks, vectorizer, matrix
+
+def fetch_context_unranked(question):
+    chunks, vectorizer, matrix = local_index()
+    scores = (matrix @ vectorizer.transform([question]).T).toarray().ravel()
+    return [chunks[i] for i in scores.argsort()[::-1][:RETRIEVAL_K] if scores[i] > 0]
 
 def fetch_context(original_question):
-    # 1. Fetch chunks for the raw question
-    chunks1 = fetch_context_unranked(original_question)
-    
-    # 2. Rerank them
-    if not chunks1:
-        return []
-        
-    # Use vector similarity ranking directly to avoid an extra generation call.
-    return chunks1[:FINAL_K]
+    return fetch_context_unranked(original_question)[:FINAL_K]
 
 def answer_question(question: str, history: list[dict] = []):
     # --- 1. THE CHIT-CHAT ROUTER (NEW) ---
@@ -224,5 +230,9 @@ def answer_question(question: str, history: list[dict] = []):
         {"role": "user", "content": question}
     ]
     
-    response = completion(model=MODEL, messages=messages)
-    return response.choices[0].message.content, chunks
+    try:
+        response = completion(model=MODEL, messages=messages)
+        return response.choices[0].message.content, chunks
+    except Exception:
+        excerpts = "\n\n".join("**Source: " + str(c.metadata.get("source", "Unknown")) + "**\n\n" + c.page_content[:800] for c in chunks[:3])
+        return "Gemini generation is currently unavailable. Below are matching source excerpts from local search, not an AI-generated answer.\n\n" + excerpts, chunks[:3]
