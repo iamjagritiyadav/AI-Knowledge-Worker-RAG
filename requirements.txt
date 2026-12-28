@@ -8,3 +8,5 @@ pysqlite3-binary
 tqdm
 
 google-genai>=1.0,<4
+
+scikit-learn
