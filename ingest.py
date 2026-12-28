@@ -15,13 +15,13 @@ import os
 load_dotenv(override=True)
 
 # --- CONFIGURATION (TIER 1 TUNED) ---
-MODEL = "gemini/gemini-2.0-flash" 
-EMBEDDING_MODEL = "gemini/text-embedding-004" 
+MODEL = "gemini/gemini-2.5-flash" 
+EMBEDDING_MODEL = "gemini/gemini-embedding-001" 
 
 # Path Setup
 DB_NAME = str(Path(__file__).parent / "preprocessed_db")
 KNOWLEDGE_BASE_PATH = Path(__file__).parent / "knowledge-base"
-collection_name = "docs"
+collection_name = "docs_gemini_embedding_001"
 
 # Tuning for Paid Tier (2,000 RPM / 4M TPM)
 AVERAGE_CHUNK_SIZE = 400  # Increased chunk size for better context

@@ -6,6 +6,7 @@ import warnings
 warnings.filterwarnings("ignore") 
 
 from pathlib import Path
+import streamlit as st
 from dotenv import load_dotenv
 from chromadb import PersistentClient
 import litellm
@@ -16,17 +17,40 @@ from tenacity import retry, wait_exponential
 load_dotenv(override=True)
 
 # --- CONFIGURATION ---
-MODEL = "gemini/gemini-2.0-flash" 
-EMBEDDING_MODEL = "gemini/text-embedding-004"
+MODEL = "gemini/gemini-2.5-flash" 
+EMBEDDING_MODEL = "gemini/gemini-embedding-001"
 
 # FIX: Ensure this matches ingest.py exactly (Current folder, not parent)
 DB_NAME = str(Path(__file__).parent / "preprocessed_db")
-collection_name = "docs"
+collection_name = "docs_gemini_embedding_001"
 wait = wait_exponential(multiplier=1, min=10, max=240)
 
 # Initialize Chroma
 chroma = PersistentClient(path=DB_NAME)
 collection = chroma.get_or_create_collection(collection_name)
+
+@st.cache_resource(show_spinner="Preparing updated knowledge index (first run only)...")
+def prepare_index():
+    # Re-embed existing saved passages, never mix embedding spaces.
+    old = chroma.get_collection("docs")
+    total = old.count()
+    if not total:
+        raise RuntimeError("Original knowledge index is empty")
+    for offset in range(0, total, 32):
+        batch = old.get(limit=32, offset=offset, include=["documents", "metadatas"])
+        ids = batch["ids"]
+        existing = set(collection.get(ids=ids, include=[])["ids"])
+        missing = [i for i, id_ in enumerate(ids) if id_ not in existing]
+        if not missing:
+            continue
+        texts = [batch["documents"][i] for i in missing]
+        response = embedding(model=EMBEDDING_MODEL, input=texts)
+        collection.upsert(ids=[ids[i] for i in missing], documents=texts,
+                          metadatas=[batch["metadatas"][i] for i in missing],
+                          embeddings=[item["embedding"] for item in response["data"]])
+    if collection.count() != total:
+        raise RuntimeError("Knowledge index migration incomplete")
+    return True
 
 RETRIEVAL_K = 20
 FINAL_K = 10
@@ -67,7 +91,7 @@ def rerank(question, chunks):
             response_format=RankOrder
         )
         order = RankOrder.model_validate_json(response.choices[0].message.content).order
-        return [chunks[i - 1] for i in order if i <= len(chunks)]
+        return [chunks[i - 1] for i in order if 1 <= i <= len(chunks)]
     except Exception as e:
         # If reranking fails, just return the top chunks as-is
         return chunks[:5]
@@ -86,11 +110,12 @@ def rewrite_query(question, history=[]):
         return question
 
 def fetch_context_unranked(question):
+    prepare_index()
     # Use LiteLLM to get embeddings for the search query
     resp = embedding(model=EMBEDDING_MODEL, input=[question])
     query_vector = resp['data'][0]['embedding']
     
-    results = collection.query(query_embeddings=[query_vector], n_results=RETRIEVAL_K)
+    results = collection.query(query_embeddings=[query_vector], n_results=min(RETRIEVAL_K, collection.count()))
     
     chunks = []
     if results["documents"]:

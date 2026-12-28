@@ -2,7 +2,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.11-blue?style=for-the-badge&logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=Streamlit&logoColor=white)
-![Gemini](https://img.shields.io/badge/Gemini_2.0_Flash-8E75B2?style=for-the-badge&logo=google&logoColor=white)
+![Gemini](https://img.shields.io/badge/Gemini_2.5_Flash-8E75B2?style=for-the-badge&logo=google&logoColor=white)
 ![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector_Store-orange?style=for-the-badge)
 
 **Insurellm AI** is a high-performance Retrieval-Augmented Generation (RAG) system designed to provide instant, accurate answers from internal insurance policy documents.
@@ -13,7 +13,7 @@ Built with a focus on speed and accuracy, it features a parallel processing inge
 
 ## 🚀 Key Features
 
-* **⚡ High-Speed Ingestion:** Utilizes parallel processing to ingest hundreds of documents per minute, leveraging `Gemini 2.0 Flash` and `Text-Embedding-004` for efficient vectorization.
+* **⚡ High-Speed Ingestion:** Utilizes parallel processing to ingest hundreds of documents per minute, leveraging `Gemini 2.5 Flash` and `Gemini Embedding 001` for efficient vectorization.
 * **🧠 Intelligent Routing:** Features a smart router that distinguishes between casual conversation (handled instantly) and technical queries (routed to the Vector DB).
 * **🔍 Accurate Retrieval:** Powered by **ChromaDB** for persistent vector storage and **LiteLLM** for unified model orchestration.
 * **📊 Automated Evaluation:** Includes a custom `evaluate.py` script that employs an "LLM-as-a-Judge" methodology to grade response accuracy against a golden dataset.
@@ -23,8 +23,8 @@ Built with a focus on speed and accuracy, it features a parallel processing inge
 
 ## 🛠️ Tech Stack
 
-* **LLM:** Google Gemini 2.0 Flash (via LiteLLM)
-* **Embeddings:** Google Text-Embedding-004
+* **LLM:** Google Gemini 2.5 Flash (via LiteLLM)
+* **Embeddings:** Google Gemini Embedding 001
 * **Vector Database:** ChromaDB (Persistent storage)
 * **Frontend:** Streamlit (Custom CSS Dark Mode)
 * **Orchestration:** Python 3.11, Tenacity (Retries), Pydantic (Data Validation)
@@ -99,3 +99,9 @@ Deploy! 🚀
 
 📝 License
 This project is licensed under the MIT License.
+
+## Streamlit embedding migration
+
+The first knowledge query re-embeds saved passages into a separate `docs_gemini_embedding_001` collection. The original collection remains unchanged. This may take time and consume Gemini quota; retry after quota resets if necessary. Cloud filesystem changes may be lost on redeployment. Only `GEMINI_API_KEY` is required. The knowledge base is synthetic, not real insurance advice.
+
+[Live app](https://ai-knowledge-worker-rag.streamlit.app/)
