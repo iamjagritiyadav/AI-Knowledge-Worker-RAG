@@ -29,7 +29,7 @@ def available_models(key):
     return [(m.name.removeprefix("models/"), list(m.supported_actions or [])) for m in get_client(key).models.list() if m.name]
 
 def completion(model, messages, response_format=None):
-    candidates = list(dict.fromkeys([os.getenv("GEMINI_MODEL") or "gemini-flash-latest", "gemini-2.5-flash"]))
+    candidates = list(dict.fromkeys([os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite", "gemini-3.8-flash"]))
     system = "\n".join(m["content"] for m in messages if m["role"] == "system")
     contents = [types.Content(role="model" if m["role"] == "assistant" else "user", parts=[types.Part.from_text(text=m["content"])]) for m in messages if m["role"] != "system"]
     config = {"system_instruction": system} if system else {}
@@ -62,7 +62,7 @@ from tenacity import retry, wait_exponential, stop_after_attempt
 load_dotenv(override=False)
 
 # --- CONFIGURATION ---
-MODEL = "gemini/gemini-2.5-flash" 
+MODEL = "gemini/gemini-3.5-flash-lite" 
 EMBEDDING_MODEL = "gemini/gemini-embedding-001"
 
 # FIX: Ensure this matches ingest.py exactly (Current folder, not parent)
