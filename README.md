@@ -105,3 +105,6 @@ This project is licensed under the MIT License.
 The first knowledge query re-embeds saved passages into a separate `docs_gemini_embedding_001` collection. The original collection remains unchanged. This may take time and consume Gemini quota; retry after quota resets if necessary. Cloud filesystem changes may be lost on redeployment. Only `GEMINI_API_KEY` is required. The knowledge base is synthetic, not real insurance advice.
 
 [Live app](https://ai-knowledge-worker-rag.streamlit.app/)
+
+## Cloud retrieval mode
+The deployed assistant uses cached local TF-IDF retrieval over Markdown sources (or saved Chroma passages if sources are absent). No Gemini embedding calls are required. Gemini generates the final response; if unavailable, labeled source excerpts are shown. This lexical retrieval mode differs from the original semantic embedding pipeline retained for offline experiments.
