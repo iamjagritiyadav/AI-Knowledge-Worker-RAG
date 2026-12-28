@@ -30,7 +30,10 @@ def available_models(key):
 
 def completion(model, messages, response_format=None):
     key = os.environ.get("GEMINI_API_KEY", "")
-    models = available_models(key)
+    try:
+        models = available_models(key)
+    except Exception as exc:
+        raise RuntimeError(f"Gemini model discovery failed (HTTP {getattr(exc, 'code', 'unknown')})") from exc
     allowed = {name for name, actions in models if "generateContent" in actions}
     preferred = [os.getenv("GEMINI_MODEL", ""), "gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-3-flash-preview"]
     candidates = [m for m in preferred if m in allowed]
@@ -45,7 +48,19 @@ def completion(model, messages, response_format=None):
         config.update(response_mime_type="application/json", response_schema=response_format)
     else:
         config["response_modalities"] = ["TEXT"]
-    response = client().models.generate_content(model=candidates[0], contents=contents, config=types.GenerateContentConfig(**config))
+    failures = []
+    for candidate in candidates[:4]:
+        try:
+            response = client().models.generate_content(model=candidate, contents=contents, config=types.GenerateContentConfig(**config))
+            if response.text:
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=response.text))])
+            failures.append(f"{candidate}: empty response")
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            failures.append(f"{candidate}: HTTP {code or 'unknown'}")
+            if code in (401, 403):
+                break
+    raise RuntimeError("Gemini generation failed: " + "; ".join(failures))
     return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=response.text))])
 
 def embedding(model, input):
