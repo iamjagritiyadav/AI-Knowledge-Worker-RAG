@@ -82,11 +82,29 @@ collection_name = "docs_gemini_embedding_001"
 wait = wait_exponential(multiplier=1, min=10, max=240)
 
 # Initialize Chroma
-chroma = PersistentClient(path=DB_NAME)
-collection = chroma.get_or_create_collection(collection_name)
+import shutil
+import tempfile
+import threading
+
+@st.cache_resource
+def runtime_database():
+    # Keep repository artifacts untouched; SQLite needs writable files and directory.
+    target = Path(tempfile.mkdtemp(prefix="insure-rag-")) / "db"
+    shutil.copytree(DB_NAME, target)
+    for p in target.rglob("*"):
+        p.chmod(p.stat().st_mode | (0o700 if p.is_dir() else 0o600))
+    target.chmod(0o700)
+    db = PersistentClient(path=str(target))
+    return db, db.get_or_create_collection(collection_name), threading.RLock()
+
+chroma, collection, index_lock = runtime_database()
 
 @st.cache_resource(show_spinner="Preparing updated knowledge index (first run only)...")
 def prepare_index():
+    with index_lock:
+        return _prepare_index()
+
+def _prepare_index():
     # Re-embed existing saved passages, never mix embedding spaces.
     old = chroma.get_collection("docs")
     total = old.count()
