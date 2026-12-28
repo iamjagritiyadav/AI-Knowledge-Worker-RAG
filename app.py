@@ -84,7 +84,9 @@ else:
                 msg = {"role":"assistant","content":answer or "No text returned.", "sources":[str(s.metadata.get("source","Unknown"))+" — "+s.page_content[:500] for s in sources]}
         except Exception as exc:
             logging.warning("Answer failed: %s; status=%s", type(exc).__name__, getattr(exc, "code", "unknown"))
-            detail = str(exc) if type(exc) is RuntimeError and str(exc).startswith(("Gemini generation failed:", "Gemini model discovery failed (HTTP")) else f"{type(exc).__name__}; HTTP {getattr(exc, 'code', 'unknown')}"
+            status = getattr(exc, "code", None)
+            status = status if isinstance(status, int) else "unknown"
+            detail = str(exc) if type(exc) is RuntimeError and str(exc).startswith(("Gemini generation failed:", "Gemini model discovery failed (HTTP")) else f"{type(exc).__name__}; status {status}"
             msg = {"role":"assistant","content":"Request failed: "+detail, "failed":True}
         st.session_state.messages.append(msg)
         show(msg)
