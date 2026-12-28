@@ -16,7 +16,7 @@ from google.genai import types
 
 @st.cache_resource
 def get_client(key):
-    return genai.Client(api_key=key, vertexai=False, http_options=types.HttpOptions(api_version="v1beta"))
+    return genai.Client(api_key=key, vertexai=False, http_options=types.HttpOptions(api_version="v1beta", timeout=15000, retry_options=types.HttpRetryOptions(attempts=1)))
 
 def client():
     key = os.environ.get("GEMINI_API_KEY")
@@ -29,18 +29,7 @@ def available_models(key):
     return [(m.name.removeprefix("models/"), list(m.supported_actions or [])) for m in get_client(key).models.list() if m.name]
 
 def completion(model, messages, response_format=None):
-    key = os.environ.get("GEMINI_API_KEY", "")
-    try:
-        models = available_models(key)
-    except Exception as exc:
-        raise RuntimeError(f"Gemini model discovery failed (HTTP {getattr(exc, 'code', 'unknown')})") from exc
-    allowed = {name for name, actions in models if "generateContent" in actions}
-    preferred = [os.getenv("GEMINI_MODEL", ""), "gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-3-flash-preview"]
-    candidates = [m for m in preferred if m in allowed]
-    if not candidates:
-        candidates = sorted(m for m in allowed if m.startswith("gemini-") and "flash" in m and not any(x in m for x in ("tts","audio","image","live","robot","computer","embedding")))
-    if not candidates:
-        raise RuntimeError("No supported Gemini text model found")
+    candidates = list(dict.fromkeys([os.getenv("GEMINI_MODEL") or "gemini-flash-latest", "gemini-2.5-flash"]))
     system = "\n".join(m["content"] for m in messages if m["role"] == "system")
     contents = [types.Content(role="model" if m["role"] == "assistant" else "user", parts=[types.Part.from_text(text=m["content"])]) for m in messages if m["role"] != "system"]
     config = {"system_instruction": system} if system else {}
@@ -58,7 +47,7 @@ def completion(model, messages, response_format=None):
         except Exception as exc:
             code = getattr(exc, "code", None)
             failures.append(f"{candidate}: HTTP {code or 'unknown'}")
-            if code in (401, 403):
+            if code not in (404, 500, 503):
                 break
     raise RuntimeError("Gemini generation failed: " + "; ".join(failures))
     return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=response.text))])
@@ -97,14 +86,14 @@ def runtime_database():
     db = PersistentClient(path=str(target))
     return db, db.get_or_create_collection(collection_name), threading.RLock()
 
-chroma, collection, index_lock = runtime_database()
 
 @st.cache_resource(show_spinner="Preparing updated knowledge index (first run only)...")
 def prepare_index():
+    chroma, collection, index_lock = runtime_database()
     with index_lock:
-        return _prepare_index()
+        return _prepare_index(chroma, collection)
 
-def _prepare_index():
+def _prepare_index(chroma, collection):
     # Re-embed existing saved passages, never mix embedding spaces.
     old = chroma.get_collection("docs")
     total = old.count()
@@ -185,7 +174,8 @@ def rewrite_query(question, history=[]):
 
 def fetch_context_unranked(question):
     prepare_index()
-    # Use LiteLLM to get embeddings for the search query
+    _, collection, _ = runtime_database()
+    # Use Gemini to get embeddings for the search query
     resp = embedding(model=EMBEDDING_MODEL, input=[question])
     query_vector = resp['data'][0]['embedding']
     
@@ -205,8 +195,8 @@ def fetch_context(original_question):
     if not chunks1:
         return []
         
-    reranked = rerank(original_question, chunks1)
-    return reranked[:FINAL_K]
+    # Use vector similarity ranking directly to avoid an extra generation call.
+    return chunks1[:FINAL_K]
 
 def answer_question(question: str, history: list[dict] = []):
     # --- 1. THE CHIT-CHAT ROUTER (NEW) ---
@@ -214,15 +204,8 @@ def answer_question(question: str, history: list[dict] = []):
     greetings = ["hi", "hello", "hey", "greetings", "good morning", "good afternoon", "thanks", "thank you", "sup"]
     
     # Simple check: if the user's input is just a greeting word
-    if question.strip().lower() in greetings:
-        messages = [
-            {"role": "system", "content": "You are a helpful, friendly assistant for Insurellm. Reply to the user's greeting warmly and ask how you can help with insurance policies."},
-            *history,
-            {"role": "user", "content": question}
-        ]
-        response = completion(model=MODEL, messages=messages)
-        # Return empty list [] for sources because we didn't search the DB
-        return response.choices[0].message.content, [] 
+    if question.strip().lower().rstrip("!.?") in greetings:
+        return "Hello! I am the Insure LLM Assistant. Ask me about the insurance knowledge base, policies, or company information.", []
 
     # --- 2. THE REAL RAG LOGIC (EXISTING) ---
     chunks = fetch_context(question)
