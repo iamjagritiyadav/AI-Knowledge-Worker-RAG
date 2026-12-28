@@ -21,7 +21,7 @@ st.session_state.setdefault("messages", [])
 with st.sidebar:
     st.title("Knowledge AI")
     st.caption("Insurellm · Enterprise RAG")
-    page = st.radio("Workspace", ["Overview", "AI Assistant", "Knowledge Base", "RAG Pipeline"])
+    page = st.radio("Workspace", ["Overview", "Insure LLM Assistant", "Knowledge Base", "RAG Pipeline"])
     st.divider()
     st.caption("Research demo · synthetic insurance knowledge")
     if st.button("Reset conversation"):
@@ -58,7 +58,7 @@ elif page == "RAG Pipeline":
     st.write("Generation model: gemini-2.5-flash")
     st.info("The migrated vector index may require regeneration. This is a research demo, not insurance advice.")
 else:
-    st.title("AI Assistant")
+    st.title("Insure LLM Assistant")
     st.caption("Ask about the Insurellm knowledge base.")
     def show(m):
         with st.chat_message(m["role"]):
