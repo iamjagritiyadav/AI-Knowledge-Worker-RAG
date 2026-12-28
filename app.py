@@ -10,7 +10,10 @@ st.markdown("""<style>
 [data-testid="stMetric"] {border:1px solid #9bb5a5;border-radius:12px;padding:18px}
 .stChatMessage {border:1px solid #9bb5a555;border-radius:14px;padding:12px}
 </style>""", unsafe_allow_html=True)
-key = st.secrets.get("GEMINI_API_KEY", "") if Path("/mount/src").exists() else os.getenv("GEMINI_API_KEY", "")
+try:
+    key = st.secrets.get("GEMINI_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")
+except (FileNotFoundError, KeyError):
+    key = os.getenv("GEMINI_API_KEY", "")
 if key:
     os.environ["GEMINI_API_KEY"] = key
 
@@ -55,7 +58,7 @@ elif page == "RAG Pipeline":
     st.markdown("**Source documents → Chunking → Gemini embeddings → ChromaDB → Retrieval → Reranking → Gemini response**")
     st.write("The existing backend retrieves relevant passages and generates answers from context. Greetings bypass retrieval.")
     st.write("Embedding model: gemini-embedding-001")
-    st.write("Generation model: gemini-2.5-flash")
+    st.write("Generation model: available Gemini text Flash model (auto-selected)")
     st.info("The migrated vector index may require regeneration. This is a research demo, not insurance advice.")
 else:
     st.title("Insure LLM Assistant")
@@ -80,7 +83,7 @@ else:
                 answer, sources = answer_question(prompt, history)
                 msg = {"role":"assistant","content":answer or "No text returned.", "sources":[str(s.metadata.get("source","Unknown"))+" — "+s.page_content[:500] for s in sources]}
         except Exception as exc:
-            logging.warning("Answer failed: %s", type(exc).__name__)
+            logging.warning("Answer failed: %s; status=%s", type(exc).__name__, getattr(exc, "code", "unknown"))
             msg = {"role":"assistant","content":"Request failed ("+type(exc).__name__+"). Check API access, model availability or index configuration.", "failed":True}
         st.session_state.messages.append(msg)
         show(msg)
