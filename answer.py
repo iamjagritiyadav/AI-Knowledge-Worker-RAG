@@ -9,12 +9,53 @@ from pathlib import Path
 import streamlit as st
 from dotenv import load_dotenv
 from chromadb import PersistentClient
-import litellm
-from litellm import completion, embedding
-from pydantic import BaseModel, Field
-from tenacity import retry, wait_exponential
+import os
+from types import SimpleNamespace
+from google import genai
+from google.genai import types
 
-load_dotenv(override=True)
+@st.cache_resource
+def get_client(key):
+    return genai.Client(api_key=key, vertexai=False, http_options=types.HttpOptions(api_version="v1beta"))
+
+def client():
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY is missing")
+    return get_client(key)
+
+@st.cache_data(ttl=600)
+def available_models(key):
+    return [(m.name.removeprefix("models/"), list(m.supported_actions or [])) for m in get_client(key).models.list() if m.name]
+
+def completion(model, messages, response_format=None):
+    key = os.environ.get("GEMINI_API_KEY", "")
+    models = available_models(key)
+    allowed = {name for name, actions in models if "generateContent" in actions}
+    preferred = [os.getenv("GEMINI_MODEL", ""), "gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-3-flash-preview"]
+    candidates = [m for m in preferred if m in allowed]
+    if not candidates:
+        candidates = sorted(m for m in allowed if m.startswith("gemini-") and "flash" in m and not any(x in m for x in ("tts","audio","image","live","robot","computer","embedding")))
+    if not candidates:
+        raise RuntimeError("No supported Gemini text model found")
+    system = "\n".join(m["content"] for m in messages if m["role"] == "system")
+    contents = [types.Content(role="model" if m["role"] == "assistant" else "user", parts=[types.Part.from_text(text=m["content"])]) for m in messages if m["role"] != "system"]
+    config = {"system_instruction": system} if system else {}
+    if response_format:
+        config.update(response_mime_type="application/json", response_schema=response_format)
+    else:
+        config["response_modalities"] = ["TEXT"]
+    response = client().models.generate_content(model=candidates[0], contents=contents, config=types.GenerateContentConfig(**config))
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=response.text))])
+
+def embedding(model, input):
+    response = client().models.embed_content(model=model.removeprefix("gemini/"), contents=input)
+    return {"data": [{"embedding": e.values} for e in response.embeddings]}
+
+from pydantic import BaseModel, Field
+from tenacity import retry, wait_exponential, stop_after_attempt
+
+load_dotenv(override=False)
 
 # --- CONFIGURATION ---
 MODEL = "gemini/gemini-2.5-flash" 
@@ -73,7 +114,7 @@ class RankOrder(BaseModel):
         description="The order of relevance of chunks, from most relevant to least relevant, by chunk id number"
     )
 
-@retry(wait=wait)
+@retry(wait=wait, stop=stop_after_attempt(2), reraise=True)
 def rerank(question, chunks):
     system_prompt = "You are a document re-ranker. Rank chunks by relevance to the question. Reply with ranked IDs only."
     
@@ -96,7 +137,7 @@ def rerank(question, chunks):
         # If reranking fails, just return the top chunks as-is
         return chunks[:5]
 
-@retry(wait=wait)
+@retry(wait=wait, stop=stop_after_attempt(2), reraise=True)
 def rewrite_query(question, history=[]):
     message = f"Conversation History: {history}\nUser Question: {question}\n\nRewrite this into a single, optimized search query for a technical knowledge base. Output ONLY the query."
     
@@ -158,7 +199,7 @@ def answer_question(question: str, history: list[dict] = []):
         return "I'm sorry, I couldn't find specific details in the knowledge base. Could you rephrase your question about Insurellm?", []
 
     context_text = "\n\n".join(
-        f"Source: {c.metadata['source']}\nContent: {c.page_content}" for c in chunks
+        f"Source: {c.metadata.get('source', 'Unknown')}\nContent: {c.page_content}" for c in chunks
     )
     
     messages = [
